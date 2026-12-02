@@ -1,7 +1,7 @@
 --====================================================
 -- CHALIHUB | LUXURY EDITION
 -- Emas + zamrud, kaca gelap, bayangan berlapis
--- Muncul di tengah layar | Tab Home (profil, statistik, informasi)
+-- Muncul di tengah layar | Tab Home (profil, statistik, informasi, koordinat)
 -- Komponen siap pakai: NewPage, Section, Row, Toggle, Action, InfoRow, Notify
 --====================================================
 
@@ -67,12 +67,12 @@ local FontBlack = Enum.Font.GothamBlack
 local FontMedium = Enum.Font.GothamMedium
 
 -- ukuran dan jarak (satu sistem supaya semuanya sejajar)
-local W, H = 640, 360
+local W, H = 640, 352
 local Margin = 16
 local Gap = 10
 local TopH = 56
-local TabsY = 64
-local ContentY = 104
+local TabsY = 62
+local ContentY = 98
 local FooterH = 24
 local Radius = 14
 
@@ -116,6 +116,15 @@ end
 
 local function Measure(text, size, font)
 	return TextService:GetTextSize(text, size, font, Vector2.new(1000, 100)).X
+end
+
+-- ukuran huruf terbesar (<= start) agar teks muat tanpa terpotong
+local function FitSize(text, font, start, minSize, maxW)
+	local size = start
+	while size > minSize and Measure(text, size, font) > maxW do
+		size -= 1
+	end
+	return size
 end
 
 local Rotators = {}
@@ -198,7 +207,7 @@ local Root = Create("Frame", {
 
 -- skala otomatis agar pas di layar HP.
 -- LeftSafe = ruang kiri/kanan untuk ikon menu Roblox. Naikkan jika masih menabrak.
-local LeftSafe = 100
+local LeftSafe = 84
 local Fit = Create("UIScale", { Scale = 1 }, Root)
 local function UpdateFit()
 	local size = Gui.AbsoluteSize
@@ -210,7 +219,7 @@ local function UpdateFit()
 		size = cam.ViewportSize
 	end
 	local sx = (size.X - LeftSafe * 2) / W
-	local sy = (size.Y - 12) / H
+	local sy = (size.Y - 8) / H
 	Fit.Scale = math.clamp(math.min(sx, sy), 0.5, 1.5)
 end
 UpdateFit()
@@ -503,21 +512,30 @@ end
 -- NOTIFIKASI (toast) - Notify("teks", warna)
 --====================================================
 
+local CurrentToast
 local function Notify(text, color)
 	color = color or Theme.Gold
-	local toast = Create("Frame", {
-		AnchorPoint = Vector2.new(0.5, 1),
-		Size = UDim2.fromOffset(250, 34),
-		Position = UDim2.new(0.5, 0, 1, 50),
+	if CurrentToast and CurrentToast.Parent then
+		CurrentToast:Destroy()
+	end
+
+	-- lebar mengikuti teks (tidak pernah terpotong), tampil di ruang kosong baris tab
+	local width = math.min(math.ceil(Measure(text, 12, FontBold)) + 62, 340)
+	local toast = Create("CanvasGroup", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Size = UDim2.fromOffset(width, 30),
+		Position = UDim2.new(0.5, 0, 0, TabsY + 1),
 		BackgroundColor3 = Theme.Top,
 		BorderSizePixel = 0,
+		GroupTransparency = 1,
 		ZIndex = 30,
 	}, Main)
+	CurrentToast = toast
 	Pill(toast)
-	Create("UIStroke", { Color = color, Thickness = 1.2, Transparency = 0.25 }, toast)
+	local stroke = Create("UIStroke", { Color = color, Thickness = 1.2, Transparency = 1 }, toast)
 	local dot = Create("Frame", {
 		Size = UDim2.fromOffset(8, 8),
-		Position = UDim2.fromOffset(16, 13),
+		Position = UDim2.fromOffset(16, 11),
 		BackgroundColor3 = color,
 		BorderSizePixel = 0,
 		ZIndex = 31,
@@ -535,12 +553,18 @@ local function Notify(text, color)
 		ZIndex = 31,
 	}, toast)
 
-	Tween(toast, 0.45, { Position = UDim2.new(0.5, 0, 1, -(FooterH + 8)) }, Enum.EasingStyle.Back)
+	-- isi dan garis tepi memudar serempak
+	local sine, inOut = Enum.EasingStyle.Sine, Enum.EasingDirection.InOut
+	Tween(toast, 0.3, { GroupTransparency = 0 }, sine, inOut)
+	Tween(stroke, 0.3, { Transparency = 0.25 }, sine, inOut)
 	task.delay(2.6, function()
 		if toast.Parent then
-			Tween(toast, 0.35, { Position = UDim2.new(0.5, 0, 1, 50) })
-			task.wait(0.4)
-			toast:Destroy()
+			Tween(toast, 0.4, { GroupTransparency = 1 }, sine, inOut)
+			Tween(stroke, 0.4, { Transparency = 1 }, sine, inOut)
+			task.wait(0.45)
+			if toast.Parent then
+				toast:Destroy()
+			end
 		end
 	end)
 end
@@ -609,10 +633,10 @@ local FooterDot = Create("Frame", {
 	BorderSizePixel = 0,
 }, Main)
 Pill(FooterDot)
-Label({
-	Size = UDim2.fromOffset(200, 16),
+local FooterText = Label({
+	Size = UDim2.new(1, -60, 0, 16),
 	Position = UDim2.new(0, 34, 1, -FooterH + 3),
-	Text = "ChaliHub",
+	Text = "ChaliHub  •  Memuat...",
 	TextColor3 = Theme.Muted,
 	Font = FontBold,
 	TextSize = 12,
@@ -854,7 +878,7 @@ end
 -- tombol aksi: Action(page, { title, desc, text, color, callback = function(btn) end })
 local function Action(page, cfg)
 	local row = Row(page, 52)
-	RowTexts(row, cfg.title, cfg.desc, 124)
+	local desc = RowTexts(row, cfg.title, cfg.desc, 124)
 
 	local base = cfg.color or Theme.Gold
 	local btn = Create("TextButton", {
@@ -884,7 +908,7 @@ local function Action(page, cfg)
 			cfg.callback(btn)
 		end
 	end)
-	return btn
+	return btn, desc
 end
 
 -- baris info kiri-kanan: v = InfoRow(page, "Judul", "nilai", warna)  ->  v.Text = "baru"
@@ -1067,13 +1091,13 @@ local function Chip(parent, text, textColor, withDot)
 		Text = text,
 		TextColor3 = textColor,
 		Font = FontBold,
-		TextSize = 12,
+		TextSize = 11,
 		TextStrokeTransparency = 0.8,
 	}, parent)
 	Pill(chip)
 	Create("UIPadding", {
-		PaddingLeft = UDim.new(0, withDot and 22 or 10),
-		PaddingRight = UDim.new(0, 10),
+		PaddingLeft = UDim.new(0, withDot and 20 or 9),
+		PaddingRight = UDim.new(0, 9),
 	}, chip)
 	local dot
 	if withDot then
@@ -1090,7 +1114,7 @@ end
 
 --====================================================
 -- HALAMAN: HOME
--- Baris atas: profil (kiri) + statistik 2x2 (kanan). Bawah: strip informasi.
+-- Baris atas: profil (kiri) + statistik 2x2 (kanan). Bawah: satu strip informasi + koordinat.
 -- Total 164 + 10 + 44 = pas satu layar tanpa scroll
 --====================================================
 
@@ -1214,7 +1238,7 @@ do
 		Text = Player.DisplayName,
 		TextColor3 = Theme.Text,
 		Font = FontBlack,
-		TextSize = 22,
+		TextSize = FitSize(Player.DisplayName, FontBlack, 22, 13, ProfileW - 152),
 		TextXAlignment = Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, row)
@@ -1224,7 +1248,7 @@ do
 		Text = "@" .. Player.Name,
 		TextColor3 = Theme.Gold,
 		Font = FontBold,
-		TextSize = 15,
+		TextSize = FitSize("@" .. Player.Name, FontBold, 15, 11, ProfileW - 152),
 		TextXAlignment = Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, row)
@@ -1265,7 +1289,7 @@ do
 	PlayersCard = StatCard(holder, "PEMAIN", Theme.Gold, 3)
 
 	-- kartu REJOIN: ketuk untuk masuk ulang ke game
-	RejoinCard = StatCard(holder, "KETUK UNTUK REJOIN", Theme.Champagne, 4)
+	RejoinCard = StatCard(holder, "KETUK DI SINI", Theme.Champagne, 4)
 	RejoinCard.Value.Text = "REJOIN"
 	RejoinCard.Value.TextColor3 = Theme.Champagne
 	RejoinCard.Set(1)
@@ -1311,23 +1335,167 @@ do
 	end)
 end
 
--- INFORMASI ----------------------------------------------
+-- INFORMASI + KOORDINAT ----------------------------------
+-- Satu strip rapi: SESI BERMAIN | POSISI X | POSISI Y | POSISI Z | [SALIN]
+-- (nama game ditampilkan penuh di footer jendela)
+-- Tombol SALIN menyalin koordinat dalam format "x, y, z".
 local StartClock = os.clock()
-local InfoValues = InfoStrip(Home, {
-	{ "GAME", "Memuat..." },
-	{ "SESI BERMAIN", "00:00:00", Theme.Champagne },
-	{ "STATUS", "AKTIF", Theme.Green },
-})
-local GameValue, SessionValue = InfoValues[1], InfoValues[2]
+local LastPos = nil
+local CoordValues = {}
+local SessionValue
+
+-- salin ke clipboard (butuh executor yang mendukung setclipboard)
+local function CopyText(text)
+	local fn = setclipboard or toclipboard or set_clipboard
+	if fn then
+		return (pcall(fn, text))
+	end
+	return false
+end
+
+-- ganti teks tombol sementara lalu kembalikan (aman jika diketuk berulang)
+local FlashId = 0
+local function FlashButton(btn, tempText, baseText)
+	FlashId += 1
+	local id = FlashId
+	btn.Text = tempText
+	task.delay(1.4, function()
+		if FlashId == id and btn.Parent then
+			btn.Text = baseText
+		end
+	end)
+end
+
+do
+	local row = Row(Home, 44)
+	local BtnSpace = 124 -- ruang tombol di sisi kanan
+
+	-- { judul, nilai awal, warna judul, warna nilai, lebar relatif }
+	local cols = {
+		{ "SESI BERMAIN", "00:00:00", Theme.Muted, Theme.Champagne, 0.25 },
+		{ "POSISI X", "-", Theme.LightBlue, Theme.Text, 0.25 },
+		{ "POSISI Y", "-", Theme.Green, Theme.Text, 0.25 },
+		{ "POSISI Z", "-", Theme.Gold, Theme.Text, 0.25 },
+	}
+
+	local area = Create("Frame", {
+		Size = UDim2.new(1, -BtnSpace, 1, 0),
+		BackgroundTransparency = 1,
+	}, row)
+
+	-- sekat emas tipis yang memudar di ujung
+	local function Separator(parent, position)
+		local sep = Create("Frame", {
+			Size = UDim2.fromOffset(1, 26),
+			Position = position,
+			BackgroundColor3 = Theme.Gold,
+			BackgroundTransparency = 0.6,
+			BorderSizePixel = 0,
+		}, parent)
+		Create("UIGradient", {
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.5, 0),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+			Rotation = 90,
+		}, sep)
+	end
+
+	local values = {}
+	local x = 0
+	for i, c in ipairs(cols) do
+		local w = c[5]
+		Label({
+			Size = UDim2.new(w, -12, 0, 13),
+			Position = UDim2.new(x, 6, 0, 6),
+			Text = c[1],
+			TextColor3 = c[3],
+			Font = FontBold,
+			TextSize = 11,
+		}, area)
+		values[i] = Label({
+			Size = UDim2.new(w, -12, 0, 18),
+			Position = UDim2.new(x, 6, 0, 21),
+			Text = c[2],
+			TextColor3 = c[4],
+			Font = FontBlack,
+			TextSize = 16,
+		}, area)
+		x += w
+		if i < #cols then
+			Separator(area, UDim2.new(x, 0, 0.5, -13))
+		end
+	end
+	SessionValue = values[1]
+	CoordValues = { values[2], values[3], values[4] }
+
+	-- sekat antara angka dan tombol
+	Separator(row, UDim2.new(1, -BtnSpace, 0.5, -13))
+
+	local btn = Create("TextButton", {
+		Size = UDim2.fromOffset(96, 28),
+		Position = UDim2.new(1, -112, 0.5, -14),
+		BackgroundColor3 = Theme.Gold,
+		Text = "SALIN",
+		TextColor3 = Theme.Dark,
+		Font = FontBlack,
+		TextSize = 11,
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+	}, row)
+	Pill(btn)
+	Create("UIGradient", {
+		Color = ColorSequence.new(White, Color3.fromRGB(205, 205, 205)),
+		Rotation = 90,
+	}, btn)
+
+	btn.MouseEnter:Connect(function()
+		Tween(btn, 0.15, { BackgroundColor3 = Theme.Gold:Lerp(White, 0.25) })
+	end)
+	btn.MouseLeave:Connect(function()
+		Tween(btn, 0.15, { BackgroundColor3 = Theme.Gold })
+	end)
+	btn.Activated:Connect(function()
+		if not LastPos then
+			FlashButton(btn, "BELUM ADA", "SALIN")
+			return
+		end
+		local text = string.format("%.2f, %.2f, %.2f", LastPos.X, LastPos.Y, LastPos.Z)
+		if CopyText(text) then
+			FlashButton(btn, "TERSALIN", "SALIN")
+		else
+			FlashButton(btn, "GAGAL", "SALIN")
+			Notify("Salin tidak didukung di executor ini", Theme.Red)
+		end
+	end)
+end
 
 task.spawn(function()
 	local ok, info = pcall(function()
 		return MarketplaceService:GetProductInfo(game.PlaceId)
 	end)
-	if GameValue.Parent then
-		GameValue.Text = (ok and info and info.Name) or "Tidak diketahui"
+	if FooterText.Parent then
+		FooterText.Text = "ChaliHub  •  " .. ((ok and info and info.Name) or "Tidak diketahui")
 	end
 end)
+
+local function UpdateCoords()
+	local char = Player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root then
+		local p = root.Position
+		LastPos = p
+		CoordValues[1].Text = string.format("%.1f", p.X)
+		CoordValues[2].Text = string.format("%.1f", p.Y)
+		CoordValues[3].Text = string.format("%.1f", p.Z)
+	else
+		LastPos = nil
+		for i = 1, 3 do
+			CoordValues[i].Text = "-"
+		end
+	end
+end
 
 --====================================================
 -- TOMBOL KECIL BULAT (saat minimize) + BUKA / TUTUP
@@ -1438,8 +1606,9 @@ local function UpdateStats(fps)
 end
 
 task.spawn(function()
-	local rotation, t, acc, frames = 0, 0, 0, 0
+	local rotation, t, acc, frames, ct = 0, 0, 0, 0, 0
 	UpdateStats(60)
+	UpdateCoords()
 	while Gui.Parent do
 		local dt = task.wait()
 		t += dt
@@ -1457,6 +1626,15 @@ task.spawn(function()
 		FooterDot.BackgroundTransparency = pulse
 		ChipDot.BackgroundTransparency = pulse
 		OnlineDot.BackgroundTransparency = pulse * 0.5
+
+		-- koordinat: diperbarui tiap 0,1 detik, hanya saat jendela terlihat
+		ct += dt
+		if ct >= 0.1 then
+			ct = 0
+			if Root.Visible then
+				UpdateCoords()
+			end
+		end
 
 		frames += 1
 		acc += dt
